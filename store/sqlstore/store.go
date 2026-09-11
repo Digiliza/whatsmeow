@@ -250,6 +250,18 @@ func (s *SQLStore) MigratePNToLID(ctx context.Context, pn, lid types.JID) error 
 	if !s.migratedPNSessionsCache.Add(pnSignal) {
 		return nil
 	}
+	// The cache entry is claimed up front so concurrent calls don't duplicate
+	// the migration, but it must not survive a failure. With a shared
+	// connection pool the transaction can fail for reasons that have nothing
+	// to do with this PN (deadlock, statement timeout, pool saturation), and
+	// a stale entry would suppress every later attempt for the lifetime of
+	// the process, stranding that contact's sessions on the PN address.
+	migrated := false
+	defer func() {
+		if !migrated {
+			s.migratedPNSessionsCache.Remove(pnSignal)
+		}
+	}()
 	var sessionsUpdated, identityKeysUpdated, senderKeysUpdated int64
 	lidSignal := lid.SignalAddressUser()
 	err := s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
@@ -296,6 +308,7 @@ func (s *SQLStore) MigratePNToLID(ctx context.Context, pn, lid types.JID) error 
 	if err != nil {
 		return err
 	}
+	migrated = true
 	if sessionsUpdated > 0 || senderKeysUpdated > 0 || identityKeysUpdated > 0 {
 		s.log.Infof("Migrated %d sessions, %d identity keys and %d sender keys from %s to %s", sessionsUpdated, identityKeysUpdated, senderKeysUpdated, pnSignal, lidSignal)
 	} else {
