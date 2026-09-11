@@ -838,6 +838,18 @@ func (cli *Client) makeFrameHandler(queue chan *waBinary.Node) func(ctx context.
 }
 
 func (cli *Client) handleFrame(ctx context.Context, data []byte, queue chan *waBinary.Node) {
+	// NoiseSocket.consumeFrames calls this from its own goroutine and has no
+	// recover, so a panic below takes down the process and every session in
+	// it, not just this connection. Decoding runs on bytes an attacker can
+	// influence, so contain the blast radius here: losing one frame is
+	// survivable, and the Noise read counter has already advanced, so the
+	// cipher stream stays in sync.
+	defer func() {
+		if err := recover(); err != nil {
+			cli.Log.Errorf("Panic while handling frame: %v\n%s", err, debug.Stack())
+			cli.Log.Debugf("Panicking frame hex: %s", hex.EncodeToString(data))
+		}
+	}()
 	decompressed, err := waBinary.Unpack(data)
 	if err != nil {
 		cli.Log.Warnf("Failed to decompress frame: %v", err)

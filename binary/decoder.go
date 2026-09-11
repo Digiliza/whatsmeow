@@ -110,6 +110,9 @@ func (r *binaryDecoder) readPacked8(tag int) (string, error) {
 
 	ret := build.String()
 	if startByte>>7 != 0 {
+		if len(ret) == 0 {
+			return "", fmt.Errorf("%w: packed string has odd flag without data", ErrInvalidToken)
+		}
 		ret = ret[:len(ret)-1]
 	}
 	return ret, nil
@@ -222,6 +225,18 @@ func (r *binaryDecoder) read(string bool) (any, error) {
 	}
 }
 
+// jidPart asserts that a decoded JID component is a string. read() can
+// also return a list or a nested JID, and a crafted stanza can put either
+// where the user or server token belongs. A bare type assertion would
+// panic in the frame reader goroutine, which has no recover of its own.
+func jidPart(value any, what string, index int) (string, error) {
+	str, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("%[1]w: %[2]s at position %[4]d is %[3]T", ErrInvalidJIDType, what, value, index)
+	}
+	return str, nil
+}
+
 func (r *binaryDecoder) readJIDPair() (any, error) {
 	user, err := r.read(true)
 	if err != nil {
@@ -232,10 +247,19 @@ func (r *binaryDecoder) readJIDPair() (any, error) {
 		return nil, err
 	} else if server == nil {
 		return nil, ErrInvalidJIDType
-	} else if user == nil {
-		return types.NewJID("", server.(string)), nil
 	}
-	return types.NewJID(user.(string), server.(string)), nil
+	serverStr, err := jidPart(server, "server", r.index)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return types.NewJID("", serverStr), nil
+	}
+	userStr, err := jidPart(user, "user", r.index)
+	if err != nil {
+		return nil, err
+	}
+	return types.NewJID(userStr, serverStr), nil
 }
 
 func (r *binaryDecoder) readInteropJID() (any, error) {
@@ -257,8 +281,12 @@ func (r *binaryDecoder) readInteropJID() (any, error) {
 	} else if server != types.InteropServer {
 		return nil, fmt.Errorf("%w: expected %q, got %q", ErrInvalidJIDType, types.InteropServer, server)
 	}
+	userStr, err := jidPart(user, "user", r.index)
+	if err != nil {
+		return nil, err
+	}
 	return types.JID{
-		User:       user.(string),
+		User:       userStr,
 		Device:     uint16(device),
 		Integrator: uint16(integrator),
 		Server:     types.InteropServer,
@@ -280,10 +308,14 @@ func (r *binaryDecoder) readFBJID() (any, error) {
 	} else if server != types.MessengerServer {
 		return nil, fmt.Errorf("%w: expected %q, got %q", ErrInvalidJIDType, types.MessengerServer, server)
 	}
+	userStr, err := jidPart(user, "user", r.index)
+	if err != nil {
+		return nil, err
+	}
 	return types.JID{
-		User:   user.(string),
+		User:   userStr,
 		Device: uint16(device),
-		Server: server.(string),
+		Server: types.MessengerServer,
 	}, nil
 }
 
@@ -300,7 +332,11 @@ func (r *binaryDecoder) readADJID() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return types.NewADJID(user.(string), agent, device), nil
+	userStr, err := jidPart(user, "user", r.index)
+	if err != nil {
+		return nil, err
+	}
+	return types.NewADJID(userStr, agent, device), nil
 }
 
 func (r *binaryDecoder) readAttributes(n int) (Attrs, error) {
@@ -365,7 +401,11 @@ func (r *binaryDecoder) readNode() (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	ret.Tag = rawDesc.(string)
+	tag, ok := rawDesc.(string)
+	if !ok {
+		return nil, fmt.Errorf("%[1]w: tag at position %[3]d is %[2]T", ErrInvalidNode, rawDesc, r.index)
+	}
+	ret.Tag = tag
 	if listSize == 0 || ret.Tag == "" {
 		return nil, ErrInvalidNode
 	}
