@@ -314,6 +314,17 @@ func (cli *Client) migrateSessionStore(ctx context.Context, pn, lid types.JID) {
 	}
 }
 
+// decryptFailMode reads the decrypt-fail attribute from the enc node, falling back to the
+// stanza's meta node, where newer servers put it (tulir/whatsmeow#1326).
+func decryptFailMode(ag *waBinary.AttrUtility, node *waBinary.Node) events.DecryptFailMode {
+	decryptFail := ag.OptionalString("decrypt-fail")
+	if decryptFail == "" {
+		metaNode := node.GetChildByTag("meta")
+		decryptFail = metaNode.AttrGetter().OptionalString("decrypt-fail")
+	}
+	return events.DecryptFailMode(decryptFail)
+}
+
 func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo, node *waBinary.Node) {
 	defer func() {
 		if err := recover(); err != nil {
@@ -427,7 +438,7 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 				}
 				cli.dispatchEvent(&events.UndecryptableMessage{
 					Info:            *info,
-					DecryptFailMode: events.DecryptFailMode(ag.OptionalString("decrypt-fail")),
+					DecryptFailMode: decryptFailMode(ag, node),
 				})
 				continue
 			}
@@ -446,7 +457,7 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 				cli.dispatchEvent(&events.UndecryptableMessage{
 					Info:            *info,
 					IsUnavailable:   isUnavailable,
-					DecryptFailMode: events.DecryptFailMode(ag.OptionalString("decrypt-fail")),
+					DecryptFailMode: decryptFailMode(ag, node),
 				})
 				return
 			}
@@ -462,7 +473,7 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 				cli.dispatchEvent(&events.UndecryptableMessage{
 					Info:            *info,
 					IsUnavailable:   isUnavailable,
-					DecryptFailMode: events.DecryptFailMode(ag.OptionalString("decrypt-fail")),
+					DecryptFailMode: decryptFailMode(ag, node),
 				})
 			}
 			continue
