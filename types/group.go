@@ -17,11 +17,20 @@ const (
 	GroupMemberAddModeAllMember GroupMemberAddMode = "all_member_add"
 )
 
-type GroupMemberShareHistoryMode string
+type GroupMemberShareGroupHistoryMode string
 
 const (
-	GroupMemberShareHistoryModeAdmin     GroupMemberShareHistoryMode = "admin_share"
-	GroupMemberShareHistoryModeAllMember GroupMemberShareHistoryMode = "all_member_share"
+	GroupMemberShareGroupHistoryModeAdmin     GroupMemberShareGroupHistoryMode = "admin_share"
+	GroupMemberShareGroupHistoryModeAllMember GroupMemberShareGroupHistoryMode = "all_member_share"
+)
+
+// GroupMemberShareHistoryMode is the [WAHA] name for GroupMemberShareGroupHistoryMode, kept as an
+// alias so SetGroupMemberShareHistoryMode and GroupInfo.MemberShareHistoryMode stay source compatible.
+type GroupMemberShareHistoryMode = GroupMemberShareGroupHistoryMode
+
+const (
+	GroupMemberShareHistoryModeAdmin     = GroupMemberShareGroupHistoryModeAdmin
+	GroupMemberShareHistoryModeAllMember = GroupMemberShareGroupHistoryModeAllMember
 )
 
 // GroupInfo contains basic information about a group chat on WhatsApp.
