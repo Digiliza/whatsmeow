@@ -93,6 +93,13 @@ type MsgMetaInfo struct {
 
 	ThreadMessageID        MessageID
 	ThreadMessageSenderJID JID
+
+	// SessionScope is the meta session_scope attribute. "status" means the
+	// pairwise payload was encrypted with the sender's status session, which
+	// WhatsApp keeps apart from the chat session with the same device.
+	SessionScope string
+	// IsGroupStatus is the meta is_group_status attribute of a group status.
+	IsGroupStatus bool
 }
 
 // MessageInfo contains metadata about an incoming message.

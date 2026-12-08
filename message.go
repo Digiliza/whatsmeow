@@ -201,6 +201,9 @@ func (cli *Client) parseMsgMetaInfo(node waBinary.Node) (metaInfo types.MsgMetaI
 	}
 	metaInfo.ThreadMessageID = types.MessageID(ag.OptionalString("thread_msg_id"))
 	metaInfo.ThreadMessageSenderJID = ag.OptionalJIDOrEmpty("thread_msg_sender_jid")
+	metaInfo.SessionScope = ag.OptionalString("session_scope")
+	// Compared as a string so that an unexpected value cannot fail the parse.
+	metaInfo.IsGroupStatus = ag.OptionalString("is_group_status") == "true"
 	err = ag.Error()
 	return
 }
@@ -372,7 +375,11 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 		var ciphertextHash *[32]byte
 		var err error
 		if encType == "pkmsg" || encType == "msg" {
-			decrypted, ciphertextHash, err = cli.decryptDM(ctx, &child, senderEncryptionJID, encType == "pkmsg", info.Timestamp)
+			dmCtx := ctx
+			if usesStatusSession(info, node.Tag) {
+				dmCtx = store.WithStatusSession(ctx)
+			}
+			decrypted, ciphertextHash, err = cli.decryptDM(dmCtx, &child, senderEncryptionJID, encType == "pkmsg", info.Timestamp)
 			containsDirectMsg = true
 		} else if info.IsGroup && encType == "skmsg" {
 			decrypted, ciphertextHash, err = cli.decryptGroupMsg(ctx, &child, senderEncryptionJID, info.Chat, info.Timestamp)
@@ -593,9 +600,13 @@ func (cli *Client) clearUntrustedIdentity(ctx context.Context, target types.JID)
 	if err != nil {
 		return fmt.Errorf("failed to delete identity: %w", err)
 	}
-	err = cli.Store.Sessions.DeleteSession(ctx, target.SignalAddress().String())
-	if err != nil {
-		return fmt.Errorf("failed to delete session: %w", err)
+	// The identity is shared by the chat and status sessions, so both are stale.
+	address := target.SignalAddress().String()
+	for _, session := range []string{address, store.StatusSessionAddress(address)} {
+		err = cli.Store.Sessions.DeleteSession(ctx, session)
+		if err != nil {
+			return fmt.Errorf("failed to delete session: %w", err)
+		}
 	}
 	go cli.dispatchEvent(&events.IdentityChange{JID: target, Timestamp: time.Now(), Implicit: true})
 	return nil
