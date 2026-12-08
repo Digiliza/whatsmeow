@@ -39,14 +39,7 @@ func (cli *Client) handleEncryptNotification(ctx context.Context, node *waBinary
 		}
 	} else if _, ok := node.GetOptionalChildByTag("identity"); ok {
 		cli.Log.Debugf("Got identity change for %s: %s, deleting all identities/sessions for that number", from, node)
-		err := cli.Store.Identities.DeleteAllIdentities(ctx, from.User)
-		if err != nil {
-			cli.Log.Warnf("Failed to delete all identities of %s from store after identity change: %v", from, err)
-		}
-		err = cli.Store.Sessions.DeleteAllSessions(ctx, from.User)
-		if err != nil {
-			cli.Log.Warnf("Failed to delete all sessions of %s from store after identity change: %v", from, err)
-		}
+		cli.clearChangedIdentity(ctx, from)
 		ts := node.AttrGetter().UnixTime("t")
 		storageLID := cli.resolveTCTokenStorageLID(ctx, from)
 		pt, err := cli.Store.PrivacyTokens.GetPrivacyToken(ctx, storageLID)
@@ -67,6 +60,47 @@ func (cli *Client) handleEncryptNotification(ctx context.Context, node *waBinary
 		cli.dispatchEvent(&events.IdentityChange{JID: from, Timestamp: ts})
 	} else {
 		cli.Log.Debugf("Got unknown encryption notification from server: %s", node)
+	}
+}
+
+// clearChangedIdentity deletes the identities and sessions that an identity
+// change of a user invalidates. They are stored under Signal address users,
+// which carry the domain agent: "user" for phone numbers but "user_1" for LIDs
+// and "user_128"/"user_129" for hosted devices. Deleting by from.User alone
+// therefore missed every LID-addressed contact, and the stale session kept
+// encrypting our messages until the contact's device asked for a retry.
+// Sessions still kept under the other half of a mapped PN/LID pair are stale
+// as well.
+func (cli *Client) clearChangedIdentity(ctx context.Context, from types.JID) {
+	var pn, lid types.JID
+	var users []string
+	var err error
+	switch from.Server {
+	case types.DefaultUserServer, types.HostedServer:
+		pn = types.NewJID(from.User, types.DefaultUserServer)
+		lid, err = cli.Store.LIDs.GetLIDForPN(ctx, pn)
+	case types.HiddenUserServer, types.HostedLIDServer:
+		lid = types.NewJID(from.User, types.HiddenUserServer)
+		pn, err = cli.Store.LIDs.GetPNForLID(ctx, lid)
+	default:
+		users = append(users, from.SignalAddressUser())
+	}
+	if err != nil {
+		cli.Log.Warnf("Failed to get the mapped PN/LID of %s after identity change: %v", from, err)
+	}
+	if !pn.IsEmpty() {
+		users = append(users, pn.SignalAddressUser(), types.NewJID(pn.User, types.HostedServer).SignalAddressUser())
+	}
+	if !lid.IsEmpty() {
+		users = append(users, lid.SignalAddressUser(), types.NewJID(lid.User, types.HostedLIDServer).SignalAddressUser())
+	}
+	for _, user := range users {
+		if err := cli.Store.Identities.DeleteAllIdentities(ctx, user); err != nil {
+			cli.Log.Warnf("Failed to delete identities of %s after identity change of %s: %v", user, from, err)
+		}
+		if err := cli.Store.Sessions.DeleteAllSessions(ctx, user); err != nil {
+			cli.Log.Warnf("Failed to delete sessions of %s after identity change of %s: %v", user, from, err)
+		}
 	}
 }
 
