@@ -360,6 +360,12 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 		// PN-keyed sessions/sender keys so they aren't orphaned under the PN signal address.
 		cli.migrateSessionStore(ctx, info.SenderAlt, info.Sender)
 	}
+	// A hosted device has its own pairwise session address. Sender keys stay on
+	// senderEncryptionJID, the address the distribution message stores them under.
+	pairwiseSenderJID := senderEncryptionJID
+	if hosted, ok := hostedSender(node); ok {
+		pairwiseSenderJID = cli.hostedSessionJID(ctx, hosted)
+	}
 	var recognizedStanza, protobufFailed, dispatchedNew, freshDirectDecrypt, retryRequested bool
 	for _, child := range children {
 		if child.Tag != "enc" {
@@ -379,7 +385,7 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 			if usesStatusSession(info, node.Tag) {
 				dmCtx = store.WithStatusSession(ctx)
 			}
-			decrypted, ciphertextHash, err = cli.decryptDM(dmCtx, &child, senderEncryptionJID, encType == "pkmsg", info.Timestamp)
+			decrypted, ciphertextHash, err = cli.decryptDM(dmCtx, &child, pairwiseSenderJID, encType == "pkmsg", info.Timestamp)
 			containsDirectMsg = true
 		} else if info.IsGroup && encType == "skmsg" {
 			decrypted, ciphertextHash, err = cli.decryptGroupMsg(ctx, &child, senderEncryptionJID, info.Chat, info.Timestamp)
